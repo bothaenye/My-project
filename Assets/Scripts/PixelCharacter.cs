@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// A tiny pixel-art girl drawn in code. Walk with WASD or the arrow keys.
+/// A tiny pixel-art girl in a suit of armour, drawn in code. Walk with WASD or the arrow keys.
 /// </summary>
 [RequireComponent(typeof(SpriteRenderer))]
 public class PixelCharacter : MonoBehaviour
@@ -16,56 +16,63 @@ public class PixelCharacter : MonoBehaviour
     // 12 x 16 pixels, top row first. '.' is transparent. She faces right.
     static readonly string[] Body =
     {
-        "...KKKKK.KK.",
-        "..KHHHHHKRRK",
-        ".KHHHHHHHKK.",
-        ".KHHSSSSSHK.",
-        ".KHSSSSSSSK.",
-        ".KHSSESSESK.",
-        ".KHSCSSSCSK.",
-        ".KHHSSSSSK..",
-        ".KHHKDDDK...",
-        ".KHKDDDDDK..",
-        "..KSDDDDDSK.",
-        "..KDDDDDDK..",
-        ".KDDDDDDDDK.",
+        "..KKKKKK.KK.",
+        ".KHhHHhHKRRK",
+        "KHhHHhHHhKK.",
+        "KHHhHHSHHHK.",
+        "KhHHSSSSSHK.",
+        "KHhHSESSEHK.",
+        "KhHSCSSSCSK.",
+        "KHhHSSSSSK..",
+        "KhHHKdAdK...",
+        ".KhKALAAdAK.",
+        "..KdALAAadK.",
+        "...KddddK...",
+        "..KdAaAaAdK.",
     };
 
     static readonly string[] LegsIdle =
     {
-        ".KKKSKKSKKK.",
-        "..KBBKKBBK..",
+        "..KAdKKdAK..",
+        "..KddKKddK..",
         "..KKK..KKK..",
     };
 
     static readonly string[] LegsStepA =
     {
-        ".KKBBKKSKKK.",
-        "..KKK.KBBK..",
+        "..KddKKdAK..",
+        "..KKK.KddK..",
         "......KKKK..",
     };
 
     static readonly string[] LegsStepB =
     {
-        ".KKKSKKBBKK.",
-        "..KBBK.KKK..",
+        "..KAdKKddK..",
+        "..KddK.KKK..",
         "..KKKK......",
     };
 
     static readonly Dictionary<char, Color32> Palette = new Dictionary<char, Color32>
     {
         { 'K', new Color32(46, 26, 40, 255) },    // outline
-        { 'H', new Color32(150, 72, 58, 255) },   // auburn hair
+        { 'H', new Color32(84, 48, 36, 255) },    // dark brown hair
+        { 'h', new Color32(122, 76, 54, 255) },   // curl highlights
         { 'R', new Color32(228, 58, 112, 255) },  // hair bow
         { 'S', new Color32(255, 218, 186, 255) }, // skin
         { 'E', new Color32(40, 24, 36, 255) },    // eyes
         { 'C', new Color32(255, 140, 160, 255) }, // cheeks
-        { 'D', new Color32(150, 110, 225, 255) }, // dress
-        { 'B', new Color32(120, 50, 80, 255) },   // shoes
+        { 'A', new Color32(196, 202, 216, 255) }, // steel armour
+        { 'a', new Color32(136, 142, 164, 255) }, // armour shading
+        { 'L', new Color32(244, 248, 255, 255) }, // armour shine
+        { 'G', new Color32(255, 204, 64, 255) },  // gold earrings
+        { 'd', new Color32(78, 82, 100, 255) },   // dark steel: waist cinch, trim, boots
     };
 
     public bool FacingLeft => spriteRenderer != null && spriteRenderer.flipX;
     public bool IsMoving { get; private set; }
+    public Sprite IdleSprite => idle;
+    public bool HasEarrings { get; private set; }
+    public int SortingOrder => spriteRenderer != null ? spriteRenderer.sortingOrder : 0;
 
     SpriteRenderer spriteRenderer;
     Sprite idle, stepA, stepB;
@@ -78,6 +85,10 @@ public class PixelCharacter : MonoBehaviour
         stepA = BuildSprite(LegsStepA);
         stepB = BuildSprite(LegsStepB);
         spriteRenderer.sprite = idle;
+
+        // Build her village if the scene doesn't already have one.
+        if (Village.Instance == null && FindFirstObjectByType<Village>() == null)
+            new GameObject("Village").AddComponent<Village>();
 
         var cam = Camera.main;
         if (cam != null)
@@ -100,13 +111,24 @@ public class PixelCharacter : MonoBehaviour
 
     void Update()
     {
+        if (BattleSystem.InBattle || Dialogue.Active || Cutscene.Active)
+        {
+            IsMoving = false;
+            spriteRenderer.sprite = idle;
+            return;
+        }
+
         Vector2 input = ReadInput();
         IsMoving = input.sqrMagnitude > 0.01f;
 
         if (IsMoving)
         {
-            transform.position += (Vector3)(input.normalized * moveSpeed * Time.deltaTime);
-            ClampToScreen();
+            Vector2 step = input.normalized * moveSpeed * Time.deltaTime;
+            Vector3 pos = transform.position;
+            // Move one axis at a time so she slides along walls instead of sticking.
+            if (!Blocked(pos + new Vector3(step.x, 0f, 0f))) pos.x += step.x;
+            if (!Blocked(pos + new Vector3(0f, step.y, 0f))) pos.y += step.y;
+            transform.position = pos;
             if (Mathf.Abs(input.x) > 0.01f) spriteRenderer.flipX = input.x < 0f;
 
             // idle -> stepA -> idle -> stepB
@@ -119,7 +141,14 @@ public class PixelCharacter : MonoBehaviour
             animTime = 0f;
             spriteRenderer.sprite = idle;
         }
+
+        // Things lower on screen are drawn in front, so she can walk behind houses and trees.
+        spriteRenderer.sortingOrder = Village.SortOrderFor(transform.position.y);
     }
+
+    // Solid scenery and the outer edges of the world stop her; area edges don't.
+    static bool Blocked(Vector3 feet) =>
+        Village.Instance != null && (!Village.Instance.InsideWorld(feet) || Village.Instance.Blocks(feet));
 
     static Vector2 ReadInput()
     {
@@ -137,26 +166,38 @@ public class PixelCharacter : MonoBehaviour
         return v;
     }
 
-    void ClampToScreen()
+
+    /// <summary>Puts on the gold earrings: they show up on her sprite from now on.</summary>
+    public void EquipEarrings()
     {
-        var cam = Camera.main;
-        if (cam == null || !cam.orthographic) return;
-        float halfH = cam.orthographicSize;
-        float halfW = halfH * cam.aspect;
-        Vector3 c = cam.transform.position;
-        float spriteH = 16f / pixelsPerUnit;
-        float spriteHalfW = 6f / pixelsPerUnit;
-        Vector3 p = transform.position;
-        p.x = Mathf.Clamp(p.x, c.x - halfW + spriteHalfW, c.x + halfW - spriteHalfW);
-        p.y = Mathf.Clamp(p.y, c.y - halfH, c.y + halfH - spriteH);
-        transform.position = p;
+        HasEarrings = true;
+        idle = BuildSprite(LegsIdle);
+        stepA = BuildSprite(LegsStepA);
+        stepB = BuildSprite(LegsStepB);
+        spriteRenderer.sprite = idle;
     }
+
+    public void FaceTowards(float x) => spriteRenderer.flipX = x < transform.position.x;
 
     Sprite BuildSprite(string[] legs)
     {
         var rows = new List<string>(Body);
+        if (HasEarrings)
+        {
+            // Little gold drops dangling below each ear
+            rows[6] = Poke(rows[6], 3, 'G');
+            rows[7] = Poke(rows[7], 3, 'G');
+            rows[7] = Poke(rows[7], 10, 'G');
+        }
         rows.AddRange(legs);
         // Pivot at the feet so she stands on her position.
         return PixelArt.Build(rows, Palette, pixelsPerUnit, new Vector2(0.5f, 0f));
+    }
+
+    static string Poke(string row, int index, char c)
+    {
+        var chars = row.ToCharArray();
+        chars[index] = c;
+        return new string(chars);
     }
 }

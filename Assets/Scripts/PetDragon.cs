@@ -52,6 +52,9 @@ public class PetDragon : MonoBehaviour
         { 'Y', new Color32(255, 214, 110, 255) }, // horn
     };
 
+    public Sprite UpSprite => up;
+    public Sprite DownSprite => down;
+
     SpriteRenderer spriteRenderer;
     Sprite up, down;
     Vector3 velocity;
@@ -87,6 +90,9 @@ public class PetDragon : MonoBehaviour
 
         float bob = Mathf.Sin(time * Mathf.PI * 2f * 0.8f) * bobHeight;
         transform.position = basePosition + new Vector3(0f, bob, 0f);
+
+        // Fly just in front of her.
+        if (owner != null) spriteRenderer.sortingOrder = owner.SortingOrder + 1;
 
         int frame = (int)(time * flapsPerSecond) % 2;
         spriteRenderer.sprite = frame == 0 ? up : down;
